@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.coverage
+.venv/
+.pytest_cache/
+.devpost-hackathon-state.json
+*.zip
+test-output/
+*.log

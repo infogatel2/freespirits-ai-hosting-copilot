@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Freespirits | Hosting Copilot</title>
+  <meta name="description" content="Evidence-first hosting diagnostics and safe capacity planning with synthetic data.">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="mark" aria-hidden="true">F<span>↗</span></div><div><span class="eyebrow">FREESPIRITS LABS</span><strong>Hosting Copilot</strong></div></div>
+    <div class="top-right"><span class="pill safe"><i></i> Synthetic data only</span><span class="pill" id="provider-pill">Checking provider…</span></div>
+  </header>
+  <main class="shell">
+    <section class="hero">
+      <div><p class="eyebrow">HOSTING OPERATIONS · EVIDENCE FIRST</p><h1>Find the bottleneck.<br><em>Test the trade-off.</em></h1><p class="intro">Compare infrastructure signals, explain the likely constraint, and estimate a safe PHP worker budget before touching a server.</p></div>
+      <aside class="hero-note"><span class="number">01</span><div><h2>Read-only by design</h2><p>No SSH. No live logs. No configuration edits. All examples are fictional, reproducible scenarios.</p></div></aside>
+    </section>
+    <section class="scenario-section" aria-labelledby="scenario-heading">
+      <div class="section-title"><h2 id="scenario-heading">Incident lab</h2><p>Choose a synthetic scenario</p></div>
+      <div class="scenario-grid" id="scenarios" role="group" aria-label="Synthetic scenarios"></div>
+    </section>
+    <div id="error" class="error" role="alert" hidden></div>
+    <section class="workspace" id="workspace" aria-busy="true">
+      <div class="incident-header"><div><p class="eyebrow" id="incident-label">LAB-01</p><h2 id="incident-title">Loading telemetry…</h2><p id="incident-summary"></p></div><span class="pill" id="risk">Loading</span></div>
+      <div class="metrics" id="metrics"></div>
+      <div class="split">
+        <article class="panel trend-panel">
+          <div class="panel-head"><div class="step">01 / OBSERVE</div><h3>Compare the windows</h3><p>24 × five-minute synthetic samples · baseline vs recent</p></div>
+          <div class="legend"><span><i class="swatch blue"></i> CPU execution</span><span><i class="swatch orange"></i> CPU steal</span><span><i class="swatch green"></i> Available memory</span></div>
+          <svg id="trend" viewBox="0 0 640 220" role="img" aria-label="Time series of CPU execution, CPU steal, and available memory percentage"></svg>
+          <div class="queue-label"><span>PHP listen queue</span><strong id="queue-range"></strong></div>
+          <svg id="queue" viewBox="0 0 640 75" role="img" aria-label="PHP listen queue time series"></svg>
+          <p class="muted small">Aggregate trends indicate pressure, not causation. The underlying evidence is available below.</p>
+        </article>
+        <article class="panel diagnosis-panel">
+          <div class="panel-head"><div class="step">02 / DIAGNOSE</div><h3 id="diagnosis-title"></h3><p id="diagnosis-summary"></p></div>
+          <div id="hypotheses" class="hypotheses"></div>
+          <h4>Next read-only checks</h4>
+          <ol id="actions" class="actions"></ol>
+        </article>
+      </div>
+      <article class="panel planner">
+        <div class="panel-head"><div class="step">03 / SIMULATE</div><h3>What if we change the worker limit?</h3><p>Illustrative memory ceiling and concurrency estimate. Never applies settings.</p></div>
+        <div class="planner-layout">
+          <form id="planner-form">
+            <div class="fields">
+              <label>System reserve (MiB)<input name="reserve_mib" type="number" min="0" max="65536" step="1" required></label>
+              <label>Other account budget (MiB)<input name="other_budget_mib" type="number" min="0" max="65536" step="1" required></label>
+              <label>P95 RSS / worker (MiB)<input name="rss_p95_mib" type="number" min="32" max="16384" step="1" required></label>
+              <label>Requests / second<input name="rps" type="number" min=".01" max="10000" step=".01" required></label>
+              <label>P95 service seconds<input name="service_seconds_p95" type="number" min=".01" max="120" step=".01" required></label>
+              <label>Burst factor<input name="burst_factor" type="number" min="1" max="3" step=".01" required></label>
+              <label>Proposed max workers<input name="proposed_workers" type="number" min="1" max="512" step="1" required></label>
+            </div>
+            <div class="button-row"><button type="submit" class="button primary">Calculate scenario</button><button type="button" class="button secondary" id="reset-plan">Reset</button></div>
+          </form>
+          <div class="plan-result">
+            <div id="plan-status" class="plan-status" role="status"></div>
+            <div id="plan-metrics" class="plan-metrics"></div>
+            <div class="budget-title"><strong>Conservative host budget</strong><span id="budget-total"></span></div>
+            <svg id="budget" viewBox="0 0 500 34" role="img" aria-label="Host memory budget allocation"></svg>
+            <div class="legend small"><span><i class="swatch slate"></i> System</span><span><i class="swatch blue"></i> Other accounts</span><span><i class="swatch green"></i> Proposed pool</span><span><i class="swatch grey"></i> Remaining</span></div>
+            <details><summary>Formulae and assumptions</summary><ul id="limitations"></ul></details>
+          </div>
+        </div>
+      </article>
+      <article class="panel ai-panel">
+        <div class="panel-head"><div class="step">04 / EXPLAIN WITH NEBIUS</div><h3>AI analyst</h3><p>Reason over verified evidence IDs. No arbitrary commands or automatic remediation.</p></div>
+        <div class="ai-layout"><div><div id="provider-status" class="provider-status"></div><label class="check"><input id="confirm-live" type="checkbox"> I confirm one potentially billable Token Factory request using synthetic metrics.</label><button id="run-live" type="button" class="button primary" disabled>Run live Nebius analysis</button><p class="muted small" id="attempts"></p></div><div id="ai-result" class="ai-result" role="status">No model output yet. The evidence-first analysis above is deterministic and works offline.</div></div>
+      </article>
+      <article class="panel evidence-panel">
+        <div class="panel-head"><div class="step">05 / AUDIT & EXPORT</div><h3>Evidence ledger</h3><p>Every diagnosis references these calculated values. Export a reproducible operator brief.</p></div>
+        <div class="table-wrap"><table><thead><tr><th>ID</th><th>Signal</th><th>Baseline</th><th>Recent</th><th>Change</th></tr></thead><tbody id="evidence"></tbody></table></div>
+        <button id="export" class="button secondary" type="button">Download operator brief (.md)</button>
+      </article>
+    </section>
+    <footer><span>Freespirits AI Hosting Copilot · Hackathon prototype</span><span>All data synthetic · No production access · Local-only UI</span></footer>
+  </main>
+</body>
+</html>
