@@ -92,6 +92,13 @@ def analyze(fixture: dict) -> dict:
             "comparison":{"baseline_samples":len(b),"recent_samples":len(r),"unit":"5-minute aggregates"},
             "limitations":["Synthetic telemetry; threshold screening is not proof of root cause.","Compare equivalent traffic and measure again before any approved change."]}
 
+CAPACITY_MESSAGES={
+    "hold":"Infrastructure pressure or insufficient evidence: do not increase worker limits based on this estimate.",
+    "exceeds":"Proposed worker ceiling exceeds the conservative memory budget.",
+    "under_demand":"Memory estimate fits, but proposed concurrency is below the illustrative demand target.",
+    "fits":"Estimate fits the modeled memory budget and demand target; validate CPU, latency and live RSS before approval.",
+}
+
 PLANNER_BOUNDS={
     "reserve_mib":(0,65536), "other_budget_mib":(0,65536), "rss_p95_mib":(32,16384),
     "rps":(.01,10000), "service_seconds_p95":(.01,120), "burst_factor":(1,3),
@@ -123,16 +130,16 @@ def capacity(fixture:dict, candidate:dict[str,Any]|None=None) -> dict:
     blocked=diagnostic["diagnosis"] in {"hypervisor_contention","memory_pressure","execution_cpu_saturation","mixed","insufficient"}
     if blocked:
         status="hold"
-        message="Infrastructure pressure or insufficient evidence: do not increase worker limits based on this estimate."
+        message=CAPACITY_MESSAGES["hold"]
     elif margin<0:
         status="exceeds"
-        message="Proposed worker ceiling exceeds the conservative memory budget."
+        message=CAPACITY_MESSAGES["exceeds"]
     elif proposed<required:
         status="under_demand"
-        message="Memory estimate fits, but proposed concurrency is below the illustrative demand target."
+        message=CAPACITY_MESSAGES["under_demand"]
     else:
         status="fits"
-        message="Estimate fits the modeled memory budget and demand target; validate CPU, latency and live RSS before approval."
+        message=CAPACITY_MESSAGES["fits"]
     return {"inputs":args,"host_ram_mib":host_ram,"reserve_mib":args["reserve_mib"],"other_budget_mib":args["other_budget_mib"],
             "pool_budget_mib":pool_budget,"current_workers":current,"proposed_workers":proposed,
             "current_ceiling_mib":current_mib,"proposed_ceiling_mib":proposed_mib,

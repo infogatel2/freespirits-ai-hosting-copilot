@@ -67,12 +67,34 @@
           </div>
         </div>
       </article>
+      <article class="panel decision-panel">
+        <div class="panel-head"><div class="step">04 / COMPARE</div><h3>Decision workbench</h3><p>Four possible worker ceilings evaluated against the same budget, demand proxy and diagnostic guardrails.</p></div>
+        <div id="decision-card" class="decision-card" role="status"><div><span class="eyebrow">Lowest-risk modeled path</span><strong id="decision-title"></strong></div><p id="decision-why"></p></div>
+        <div class="table-wrap"><table class="decision-table"><thead><tr><th>Option</th><th>Workers</th><th>Memory margin</th><th>Demand gap</th><th>Guardrail</th></tr></thead><tbody id="decision-options"></tbody></table></div>
+        <p id="decision-note" class="muted small"></p>
+      </article>
+      <article class="panel rehearsal">
+        <div class="panel-head"><div class="step">05 / VERIFY</div><h3>Rehearse the follow-up audit</h3><p>Explore deliberately scripted fictional follow-up observations to practice deciding whether a test actually helped. Not a forecast or actual measurement.</p></div>
+        <div class="rehearsal-layout">
+          <div class="rehearsal-controls">
+            <label>Observed follow-up profile<select id="replay-profile"><option value="improved">Improved synthetic observation</option><option value="unchanged">No meaningful change</option><option value="regressed">Regressed synthetic observation</option></select></label>
+            <label class="check"><input id="matched-workload" type="checkbox" checked> Compare at matched workload (within 10%)</label>
+            <button type="button" class="button primary" id="run-replay">Run synthetic verification</button>
+            <p class="muted small">Change the profile or toggle matched workload; the outcome follows the evidence, not the desired answer.</p>
+          </div>
+          <div>
+            <div class="replay-result" id="replay-result" role="status">No follow-up comparison yet.</div>
+            <div class="table-wrap"><table id="replay-table" hidden><thead><tr><th>Signal</th><th>Before</th><th>Follow-up</th></tr></thead><tbody id="replay-metrics"></tbody></table></div>
+            <ul id="replay-conditions" class="replay-conditions"></ul>
+          </div>
+        </div>
+      </article>
       <article class="panel ai-panel">
-        <div class="panel-head"><div class="step">04 / EXPLAIN WITH NEBIUS</div><h3>AI analyst</h3><p>Reason over verified evidence IDs. No arbitrary commands or automatic remediation.</p></div>
+        <div class="panel-head"><div class="step">06 / EXPLAIN WITH NEBIUS</div><h3>AI analyst</h3><p>Choose a supported hypothesis and decision, cite verified evidence IDs, and explain the synthetic follow-up. No arbitrary commands or automatic remediation.</p></div>
         <div class="ai-layout"><div><div id="provider-status" class="provider-status"></div><label class="check"><input id="confirm-live" type="checkbox"> I confirm one potentially billable Token Factory request using synthetic metrics.</label><button id="run-live" type="button" class="button primary" disabled>Run live Nebius analysis</button><p class="muted small" id="attempts"></p></div><div id="ai-result" class="ai-result" role="status">No model output yet. The evidence-first analysis above is deterministic and works offline.</div></div>
       </article>
       <article class="panel evidence-panel">
-        <div class="panel-head"><div class="step">05 / AUDIT & EXPORT</div><h3>Evidence ledger</h3><p>Every diagnosis references these calculated values. Export a reproducible operator brief.</p></div>
+        <div class="panel-head"><div class="step">07 / AUDIT & EXPORT</div><h3>Evidence ledger</h3><p>Every diagnosis references these calculated values. Export a reproducible operator brief.</p></div>
         <div class="table-wrap"><table><thead><tr><th>ID</th><th>Signal</th><th>Baseline</th><th>Recent</th><th>Change</th></tr></thead><tbody id="evidence"></tbody></table></div>
         <button id="export" class="button secondary" type="button">Download operator brief (.md)</button>
       </article>

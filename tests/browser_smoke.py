@@ -34,11 +34,26 @@ try:
         page.get_by_role("button",name="Calculate scenario").click()
         expect(page.locator("#plan-status")).to_have_class(re.compile(r"fits"))
         assert "fits" in page.locator("#plan-status").inner_text().lower()
+        expect(page.locator("#decision-title")).to_have_text("Meet demand estimate")
+        expect(page.locator("#decision-options tr")).to_have_count(4)
+        page.get_by_role("button",name="Run synthetic verification").click()
+        expect(page.locator("#replay-result")).to_have_class(re.compile("verified_in_lab"))
+        page.locator("#replay-profile").select_option("regressed")
+        page.get_by_role("button",name="Run synthetic verification").click()
+        expect(page.locator("#replay-result")).to_have_class(re.compile("regressed"))
+        page.locator("#matched-workload").uncheck()
+        page.get_by_role("button",name="Run synthetic verification").click()
+        expect(page.locator("#replay-result")).to_have_class(re.compile("inconclusive"))
+        page.locator("#matched-workload").check()
+        page.locator("#replay-profile").select_option("improved")
+        page.get_by_role("button",name="Run synthetic verification").click()
+        expect(page.locator("#replay-result")).to_have_class(re.compile("verified_in_lab"))
         page.screenshot(path=str(out/"desktop-php.png"),full_page=True)
+        page.locator("#decision-card").screenshot(path=str(out/"decision-card.png"))
         with page.expect_download() as dl:
             page.get_by_role("button",name="Download operator brief (.md)").click()
         brief=Path(dl.value.path()).read_text()
-        assert "Synthetic scenario" in brief and "Worker ceiling: 23" in brief and "Estimated margin: 1092 MiB" in brief
+        assert "Synthetic scenario" in brief and "Worker ceiling: 23" in brief and "Estimated margin: 1092 MiB" in brief and "Decision comparison" in brief and "verified_in_lab" in brief
         mobile=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,device_scale_factor=1)
         mobile.on("pageerror",lambda e:errors.append(str(e)))
         mobile.goto(base,wait_until="networkidle")
@@ -47,7 +62,7 @@ try:
         assert width["scroll"]<=width["client"]+1,width
         mobile.screenshot(path=str(out/"mobile.png"),full_page=True)
         assert not errors,errors
-        print("PASS: real Chromium six scenarios, 9 evidence references, capacity calculations, export, disabled live button, mobile viewport; no page errors.")
+        print("PASS: real Chromium six scenarios, 9 evidence references, capacity comparison, 3 rehearsal outcomes, export, disabled live button, mobile viewport; no page errors.")
         browser.close()
 finally:
     httpd.shutdown();httpd.server_close();t.join(timeout=3)

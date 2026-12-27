@@ -10,7 +10,7 @@ os.environ["COPILOT_MAX_LIVE_CALLS"]="1"
 called=[]
 def fake_provider(payload,key):
     called.append(payload)
-    return {"model":"mock-contract-only","choices":[{"finish_reason":"stop","message":{"content":json.dumps({"hypothesis_id":"hypervisor_contention","evidence_ids":["E2","E7"],"action_ids":["host_provider"],"explanation":"The synthetic CPU steal and latency increase in the recent window.","uncertainty":"Compare with provider capacity before making adjustments."})}}],"usage":{"total_tokens":123}}
+    return {"model":"mock-contract-only","choices":[{"finish_reason":"stop","message":{"content":json.dumps({"hypothesis_id":"hypervisor_contention","evidence_ids":["E2","E7"],"action_ids":["host_provider"],"explanation":"The synthetic CPU steal and latency increase in the recent window.","uncertainty":"Compare with provider capacity before making adjustments.","decision_id":"investigate"})}}],"usage":{"total_tokens":123}}
 with CopilotServer(("127.0.0.1",0),LiveAnalyzer(fake_provider)) as h:
     t=threading.Thread(target=h.serve_forever,daemon=True);t.start()
     try:
@@ -28,6 +28,7 @@ with CopilotServer(("127.0.0.1",0),LiveAnalyzer(fake_provider)) as h:
             page.locator("#run-live").click()
             expect(page.locator("#ai-result")).to_contain_text("Validated references: E2, E7")
             expect(page.locator("#ai-result")).to_contain_text("mock-contract-only")
+            expect(page.locator("#ai-result")).to_contain_text("AI decision: Investigate first")
             assert len(called)==1
             assert page.locator("#run-live").is_disabled()
             assert "fake-test-not-a-key" not in json.dumps(called)

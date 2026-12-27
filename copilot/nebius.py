@@ -21,8 +21,9 @@ def _config():
     except ValueError: calls=3
     return enabled,key,model,calls
 
-def validate_output(obj,analysis):
-    if not isinstance(obj, dict) or set(obj)!={"hypothesis_id","evidence_ids","action_ids","explanation","uncertainty"}:
+def validate_output(obj,analysis,decision=None):
+    expected={"hypothesis_id","evidence_ids","action_ids","explanation","uncertainty"} | ({"decision_id"} if decision else set())
+    if not isinstance(obj, dict) or set(obj)!=expected:
         raise ValueError("Model did not return the expected object")
     if not isinstance(obj["hypothesis_id"],str): raise ValueError("Model hypothesis must be a string")
     matching=next((x for x in analysis["hypotheses"] if x["id"]==obj["hypothesis_id"]),None)
@@ -31,6 +32,8 @@ def validate_output(obj,analysis):
         v=obj[field]
         if not isinstance(v,list) or not v or not all(isinstance(x,str) for x in v) or len(v)>8 or len(set(v))!=len(v) or not set(v)<=set(matching[field]):
             raise ValueError("Model referenced unsupported "+field)
+    if decision and (not isinstance(obj["decision_id"],str) or obj["decision_id"] not in decision["allowed_ai_decisions"]):
+        raise ValueError("Unsupported or risky capacity decision")
     for field in ("explanation","uncertainty"):
         v=obj[field]
         if not isinstance(v,str) or not v.strip() or len(v)>500 or any(ord(x)<32 and x not in "\t\n" for x in v):
@@ -59,7 +62,7 @@ class LiveAnalyzer:
             raw=response.read(512_001)
             if len(raw)>512_000: raise ValueError("Provider response exceeded size limit")
             return json.loads(raw)
-    def run(self,analysis,plan,confirm):
+    def run(self,analysis,plan,confirm,replay=None):
         enabled,key,model,limit=_config()
         if confirm is not True: return {"ok":False,"status":"confirmation_required","message":"Explicit confirmation needed for a potentially billable request."}
         if not enabled or not key: return {"ok":False,"status":"disabled","message":"Live inference is off. Set NEBIUS_API_KEY and COPILOT_ALLOW_NEBIUS=1 locally after verifying credits."}
@@ -69,7 +72,15 @@ class LiveAnalyzer:
             if self.attempts>=limit:return {"ok":False,"status":"limit","message":"Local attempt limit reached; no request sent."}
             self.attempts+=1
             safe={"source":"synthetic","diagnostic":analysis["diagnosis"],"hypotheses":analysis["hypotheses"],"evidence":analysis["evidence"],"capacity":{k:plan[k] for k in ("status","estimated_worker_ceiling","estimated_demand_workers","proposed_margin_mib","blocked_by_diagnostic")}}
-            payload={"model":model,"messages":[{"role":"system","content":SYSTEM_PROMPT},{"role":"user","content":json.dumps(safe,separators=(",",":"),ensure_ascii=True)}],
+            decision=plan.get("decision")
+            if decision and replay and replay["outcome"] not in {"verified_in_lab","baseline"}:
+                decision={**decision,"allowed_ai_decisions":["investigate"]}
+            system=SYSTEM_PROMPT
+            if decision:
+                safe["decision"]={"selected_id":decision["selected_id"],"why":decision["why"],"allowed_ai_decisions":decision["allowed_ai_decisions"],"candidates":decision["candidates"]}
+                system += "\nAlso include a decision_id string selected ONLY from decision.allowed_ai_decisions. Explain the decision and cite the chosen hypothesis. Never recommend the ceiling as a target. If a rehearsal is provided, distinguish the synthetic outcome from real evidence."
+            if replay:safe["synthetic_rehearsal"]={"outcome":replay["outcome"],"conditions":replay["conditions"],"note":replay["note"]}
+            payload={"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":json.dumps(safe,separators=(",",":"),ensure_ascii=True)}],
                      "max_tokens":1500}
             started=time.monotonic()
             data=self.transport(payload,key)
@@ -79,7 +90,7 @@ class LiveAnalyzer:
             if not isinstance(raw,str): raise ValueError("Provider returned no final answer")
             text=raw.strip()
             if text.startswith("```json") and text.endswith("```"): text=text[7:-3].strip()
-            obj=validate_output(json.loads(text),analysis)
+            obj=validate_output(json.loads(text),analysis,decision)
             usage=data.get("usage") or {}
             return {"ok":True,"status":"live","provider":"Nebius Token Factory","model":data.get("model",model),
                    "latency_ms":round((time.monotonic()-started)*1000),"usage":{k:v for k,v in usage.items() if k in {"prompt_tokens","completion_tokens","total_tokens"} and isinstance(v,int) and not isinstance(v,bool) and v>=0},

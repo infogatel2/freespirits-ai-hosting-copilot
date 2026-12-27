@@ -1,11 +1,12 @@
 "use strict";
 const $=id=>document.getElementById(id);
-const app={scenario:null,data:null,plan:null,provider:null,seq:0,pending:false,dirty:false,planVersion:0};
+const app={scenario:null,data:null,plan:null,provider:null,seq:0,pending:false,dirty:false,planVersion:0,replay:null,replayVersion:0};
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
 const fmt=(n,d=1)=>Number(n).toLocaleString("en-US",{maximumFractionDigits:d});
 const setText=(id,text)=>{$(id).textContent=text};
 const replace=(node,...items)=>node.replaceChildren(...items);
 async function api(url,body){
+  if(typeof window.COPILOT_OFFLINE==="function")return window.COPILOT_OFFLINE(url,body);
   const res=await fetch(url,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const data=await res.json();
   if(!res.ok)throw new Error(data.error||"Request failed");
@@ -16,9 +17,9 @@ function rounded(v,u){return fmt(v,2)+u}
 function statusPill(node,text,kind){node.className="pill"+(kind?" "+kind:"");node.textContent=text}
 function renderProvider(){
  const p=app.provider;if(!p)return;
- statusPill($("provider-pill"),p.enabled?"Nebius configured · opt-in":"Offline diagnostics",p.enabled?"live":"");
- setText("provider-status",p.enabled?"Ready for explicit live inference · "+p.model:"Live Nebius off · no API call has been made");
- setText("attempts",p.enabled?fmt(p.remaining_attempts,0)+" local attempts remaining · model "+p.model:"Set API key and enable live mode locally. See README. No browser key.");
+ statusPill($("provider-pill"),p.offline_demo?"Portable lab · offline only":(p.enabled?"Nebius configured · opt-in":"Offline diagnostics"),p.enabled?"live":"");
+ setText("provider-status",p.offline_demo?"Portable offline demo · live inference intentionally unavailable":(p.enabled?"Ready for explicit live inference · "+p.model:"Live Nebius off · no API call has been made"));
+ setText("attempts",p.offline_demo?"Run server.py locally and follow README for genuine Nebius inference. This file never requests a key.":(p.enabled?fmt(p.remaining_attempts,0)+" local attempts remaining · model "+p.model:"Set API key and enable live mode locally. See README. No browser key."));
  $("run-live").disabled=!p.enabled||!p.remaining_attempts||!$("confirm-live").checked||app.pending||app.dirty;
  $("confirm-live").disabled=!p.enabled||!p.remaining_attempts||app.pending||app.dirty;
 }
@@ -69,7 +70,7 @@ function renderScenario(){
    for(const val of [e.id,e.label,rounded(e.baseline,e.unit),rounded(e.recent,e.unit),(diff>0?"+":"")+rounded(diff,e.unit)])row.append(el("td",null,val));
    return row;
  }));
- setInputs(app.plan.inputs);renderPlan();
+ setInputs(app.plan.inputs);renderPlan();resetReplay();
  $("confirm-live").checked=false;
  setText("ai-result","No model output yet. The evidence-first analysis above is deterministic and works offline.");
  renderProvider();
@@ -91,7 +92,45 @@ function renderPlan(){
  }
  if(p.reserve_mib+p.other_budget_mib+p.proposed_ceiling_mib>p.host_ram_mib)chart.append(svg("rect",{x:484,y:3,width:16,height:28,fill:"#ffc27b",opacity:.9}));
  replace($("limitations"),...Object.entries(p.formulae).map(([k,v])=>el("li",null,k.replaceAll("_"," ")+": "+v)),...p.limitations.map(x=>el("li",null,x)));
- app.dirty=false;renderProvider();
+ app.dirty=false;$('run-replay').disabled=false;renderDecision();renderProvider();
+}
+function renderDecision(){
+ const d=app.plan?.decision;if(!d)return;
+ $("decision-card").className="decision-card"+(d.selected_id==="investigate"?" hold":"");
+ setText("decision-title",d.selected_label);setText("decision-why",d.why);setText("decision-note",d.note);
+ replace($("decision-options"),...d.candidates.map(c=>{
+   const row=el("tr",c.id===d.selected_id?"selected":"");
+   const label=el("td",null,c.label);
+   if(c.id===d.selected_id)label.append(el("span","selection","SUGGESTED PATH"));
+   row.append(label,el("td",null,fmt(c.workers,0)),el("td",null,c.margin_mib===null?"—":fmt(c.margin_mib,0)+" MiB"),
+     el("td",null,(c.demand_gap>0?"+":"")+fmt(c.demand_gap,0)),el("td",c.status,c.status.replaceAll("_"," ")));
+   return row;
+ }));
+}
+function resetReplay(){
+ app.replay=null;app.replayVersion++;$("replay-result").className="replay-result";setText("replay-result","No current follow-up comparison. Select a fictional observation and run verification.");$("replay-table").hidden=true;replace($("replay-conditions"));$("run-replay").disabled=app.dirty;
+}
+function renderReplay(){
+ const r=app.replay;if(!r)return;
+ const node=$("replay-result");node.className="replay-result "+r.outcome;
+ replace(node,el("strong",null,r.outcome.replaceAll("_"," ").toUpperCase()),el("div",null,r.message),el("p","small",r.note));
+ const signals=[["latency_s","P95 response"," s"],["queue","PHP queue",""],["memory_pct","Available RAM","%"],["steal_pct","CPU steal","%"],["swap_kib_s","Swap-in"," KiB/s"],["cpu_pct","CPU execution","%"],["rps","Demand"," req/s"]];
+ replace($("replay-metrics"),...signals.map(([k,label,unit])=>{const row=el("tr");row.append(el("td",null,label),el("td",null,rounded(r.before[k],unit)),el("td",null,rounded(r.after[k],unit)));return row}));
+ replace($("replay-conditions"),...r.conditions.map(c=>{const n=el("li",c.passed?"":"failed");n.append(el("strong",null,(c.passed?"PASS — ":"REVIEW — ")+c.id),document.createTextNode(c.label));return n}));
+ $("replay-table").hidden=false;
+}
+async function runReplay(){
+ if(!app.plan||app.dirty)return;
+ const version=++app.replayVersion,seq=app.seq,planVersion=app.planVersion;
+ const profile=$("replay-profile").value,matched=$("matched-workload").checked;
+ $("run-replay").disabled=true;
+ try{
+  const result=await api("/api/rehearse",{scenario_id:app.scenario,inputs:app.plan.inputs,profile,matched});
+  if(seq!==app.seq||planVersion!==app.planVersion||version!==app.replayVersion)return;
+  app.replay=result;app.replay.matched=matched;renderReplay();
+  $("confirm-live").checked=false;setText("ai-result","Synthetic verification completed. An optional fresh Nebius explanation can incorporate this replay.");renderProvider();
+ }catch(e){if(version===app.replayVersion)error(e.message)}
+ finally{if(version===app.replayVersion)$("run-replay").disabled=app.dirty}
 }
 async function loadScenario(id){
  const seq=++app.seq;app.planVersion++;app.scenario=id;app.dirty=false;error("");$("workspace").setAttribute("aria-busy","true");
@@ -111,17 +150,18 @@ async function calculate(e){
    error("");
    const plan=await api("/api/capacity",{scenario_id:app.scenario,inputs:readInputs()});
    if(seq!==app.seq||version!==app.planVersion)return;
-   app.plan=plan;setText("ai-result","Plan changed. Run a fresh optional live explanation for this capacity estimate.");$("confirm-live").checked=false;renderPlan();
+   app.plan=plan;resetReplay();setText("ai-result","Plan changed. Run a fresh optional live explanation for this capacity estimate.");$("confirm-live").checked=false;renderPlan();
  }catch(err){if(seq===app.seq&&version===app.planVersion)error(err.message)}
 }
 async function live(){
  if($("run-live").disabled||app.pending||app.dirty||!app.data)return;
- const seq=app.seq,version=app.planVersion;
+ const seq=app.seq,version=app.planVersion,replayVersion=app.replayVersion;
  app.pending=true;$("confirm-live").checked=false;renderProvider();
  setText("ai-result","Waiting for a direct Nebius Token Factory response…");
  try{
-  const result=await api("/api/nebius",{scenario_id:app.scenario,inputs:app.plan.inputs,confirm:true});
-  if(seq!==app.seq||version!==app.planVersion){
+  const replayArgs=app.replay?{profile:app.replay.profile,matched:app.replay.matched}:{};
+  const result=await api("/api/nebius",{scenario_id:app.scenario,inputs:app.plan.inputs,confirm:true,...replayArgs});
+  if(seq!==app.seq||version!==app.planVersion||replayVersion!==app.replayVersion){
     app.provider=result.provider;return;
   }
   app.provider=result.provider;
@@ -131,9 +171,9 @@ async function live(){
   const c=el("p","codes",r.model+" · "+fmt(r.latency_ms,0)+" ms");
   const refs=el("p","codes","Validated references: "+r.result.evidence_ids.join(", ")+" | "+r.result.action_ids.join(", "));
   const selected=app.data.analysis.hypotheses.find(h=>h.id===r.result.hypothesis_id);
-  replace(node,h,c,el("p",null,"AI-selected first check: "+(selected?.label||r.result.hypothesis_id)),el("p",null,r.result.explanation),refs,el("p",null,"Uncertainty: "+r.result.uncertainty),
+  replace(node,h,c,el("p",null,"AI-selected first check: "+(selected?.label||r.result.hypothesis_id)),el("p",null,"AI decision: "+(r.result.decision_id==="investigate"?"Investigate first":(app.plan.decision?.candidates.find(c=>c.id===r.result.decision_id)?.label||r.result.decision_id))),el("p",null,r.result.explanation),refs,el("p",null,"Uncertainty: "+r.result.uncertainty),
         el("p","small",r.note+(r.usage.total_tokens!==undefined?" Tokens: "+r.usage.total_tokens+".":"")));
- }catch(e){if(seq===app.seq&&version===app.planVersion)setText("ai-result","Request failed: "+e.message+". Deterministic analysis remains available.")}
+ }catch(e){if(seq===app.seq&&version===app.planVersion&&replayVersion===app.replayVersion)setText("ai-result","Request failed: "+e.message+". Deterministic analysis remains available.")}
  finally{app.pending=false;renderProvider()}
 }
 function exportBrief(){
@@ -142,15 +182,21 @@ function exportBrief(){
  const lines=["# Freespirits Hosting Copilot — operator brief","","> Synthetic scenario. Read-only decision support; no actual server data.","", "## "+f.title,"", f.summary,"", "**Deterministic diagnosis:** "+a.label,"",a.summary,"","## Evidence ledger","","| ID | Signal | Baseline | Recent |","|---|---|---:|---:|",
   ...a.evidence.map(x=>"| "+x.id+" | "+x.label+" | "+rounded(x.baseline,x.unit)+" | "+rounded(x.recent,x.unit)+" |"),
   "","## Read-only checks","",...a.actions.map(x=>"- **"+x.title+":** "+x.detail),"","## Capacity estimate","",p.message,"","- Worker ceiling: "+p.estimated_worker_ceiling,"- Demand proxy: "+p.estimated_demand_workers,"- Proposed vs current: "+p.proposed_workers+" vs "+p.current_workers,"- Estimated margin: "+p.proposed_margin_mib+" MiB","","## Assumptions","",...p.limitations.map(x=>"- "+x),"","This brief contains deterministic results only; model narratives, if requested, are not treated as verified facts."];
+ if(p.decision){
+  lines.push("","## Decision comparison","",p.decision.selected_label+" — "+p.decision.why,"","| Option | Workers | Margin MiB | Status |","|---|---:|---:|---|",...p.decision.candidates.map(c=>"| "+c.label+" | "+c.workers+" | "+(c.margin_mib??"—")+" | "+c.status+" |"));
+ }
+ if(app.replay){lines.push("","## Synthetic follow-up rehearsal","",app.replay.outcome+" — "+app.replay.message,app.replay.note,"",...app.replay.conditions.map(c=>"- "+(c.passed?"PASS":"REVIEW")+" "+c.label));}
  const blob=new Blob([lines.join("\n")],{type:"text/markdown;charset=utf-8"}),url=URL.createObjectURL(blob),aTag=el("a");
  aTag.href=url;aTag.download="hosting-copilot-"+app.scenario+".md";document.body.append(aTag);aTag.click();aTag.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 $("planner-form").addEventListener("submit",calculate);
-$("planner-form").addEventListener("input",()=>{app.planVersion++;app.dirty=true;$("confirm-live").checked=false;renderProvider();setText("plan-status","Inputs changed. Calculate the scenario before relying on the estimate.");});
+$("planner-form").addEventListener("input",()=>{app.planVersion++;app.dirty=true;resetReplay();$("confirm-live").checked=false;renderProvider();setText("plan-status","Inputs changed. Calculate the scenario before relying on the estimate.");setText("ai-result","Inputs changed. Recalculate before generating a new optional AI explanation.");});
 $("reset-plan").addEventListener("click",()=>{if(app.data){setInputs(app.data.fixture.planner_defaults);calculate()}});
 $("confirm-live").addEventListener("change",renderProvider);
 $("run-live").addEventListener("click",live);
 $("export").addEventListener("click",exportBrief);
+$("run-replay").addEventListener("click",runReplay);
+for(const id of ["replay-profile","matched-workload"])$(id).addEventListener("change",()=>{resetReplay();$("confirm-live").checked=false;renderProvider();setText("ai-result","Verification inputs changed. Run a fresh synthetic verification before requesting another AI explanation.");});
 async function init(){
  try{
   const data=await api("/api/scenarios");app.provider=data.provider;renderProvider();

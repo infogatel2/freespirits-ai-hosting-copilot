@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from copilot.fixtures import SCENARIOS, fixture, catalog
 from copilot.engine import analyze, capacity
 from copilot.nebius import LiveAnalyzer
+from copilot.decision import decision_matrix, rehearse, PROFILES
 
 STATIC=pathlib.Path(__file__).resolve().parent/"static"
 FILES={"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/styles.css":("styles.css","text/css; charset=utf-8")}
@@ -16,7 +17,7 @@ class CopilotServer(ThreadingHTTPServer):
         super().__init__(address,Handler)
 
 class Handler(BaseHTTPRequestHandler):
-    server_version="HostingCopilot/0.1"
+    server_version="HostingCopilot/0.2"
     def log_message(self,format,*args):
         # Do not log request content or provider responses.
         pass
@@ -44,12 +45,13 @@ class Handler(BaseHTTPRequestHandler):
         if p in FILES:
             name,mime=FILES[p]
             return self._reply(200,(STATIC/name).read_bytes(),mime)
-        if p=="/api/scenarios": return self._json(200,{"scenarios":catalog(),"provider":self.server.analyzer.status()})
+        if p=="/api/scenarios": return self._json(200,{"scenarios":catalog(),"provider":self.server.analyzer.status(),"replay_profiles":PROFILES})
         if p.startswith("/api/scenario/"):
             id=p.rsplit("/",1)[-1]
             if id not in SCENARIOS:return self._reject(404,"Unknown synthetic scenario")
             f=fixture(id)
-            return self._json(200,{"fixture":f,"analysis":analyze(f),"capacity":capacity(f),"provider":self.server.analyzer.status()})
+            plan=capacity(f);plan["decision"]=decision_matrix(f,plan)
+            return self._json(200,{"fixture":f,"analysis":analyze(f),"capacity":plan,"provider":self.server.analyzer.status()})
         if p=="/api/health":return self._json(200,{"status":"ok","mode":"synthetic-only"})
         return self._reject(404,"Not found")
     def do_POST(self):
@@ -66,14 +68,16 @@ class Handler(BaseHTTPRequestHandler):
             body=json.loads(self.rfile.read(n))
             if not isinstance(body,dict):raise ValueError("Object required")
             p=urlsplit(self.path).path
-            if p not in {"/api/capacity","/api/nebius"}:return self._reject(404,"Not found")
-            allowed={"scenario_id","inputs"}|({"confirm"} if p=="/api/nebius" else set())
+            if p not in {"/api/capacity","/api/nebius","/api/rehearse"}:return self._reject(404,"Not found")
+            allowed={"scenario_id","inputs"}|({"confirm","profile","matched"} if p=="/api/nebius" else ({"profile","matched"} if p=="/api/rehearse" else set()))
             if set(body)-allowed or type(body.get("scenario_id")) is not str or body["scenario_id"] not in SCENARIOS:
                 raise ValueError("Only supported synthetic scenario IDs and planner inputs are accepted")
             f=fixture(body["scenario_id"])
-            plan=capacity(f,body.get("inputs"))
+            plan=capacity(f,body.get("inputs"));plan["decision"]=decision_matrix(f,plan)
             if p=="/api/capacity":return self._json(200,plan)
-            result=self.server.analyzer.run(analyze(f),plan,body.get("confirm"))
+            if p=="/api/rehearse":return self._json(200,rehearse(f,plan,body.get("profile"),body.get("matched")))
+            replay=rehearse(f,plan,body["profile"],body.get("matched")) if "profile" in body else None
+            result=self.server.analyzer.run(analyze(f),plan,body.get("confirm"),replay)
             return self._json(200,{"inference":result,"provider":self.server.analyzer.status()})
         except (ValueError,TypeError,KeyError,UnicodeDecodeError):
             return self._reject(400,"Invalid planner input or unsupported request")
